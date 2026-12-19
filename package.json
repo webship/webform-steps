@@ -1,0 +1,63 @@
+{
+  "name": "@webship-js/webform-steps",
+  "version": "2.0.0",
+  "description": "Cucumber step definitions for Drupal sites with the Webform module, a plugin for webship-js (Playwright and Cucumber).",
+  "main": "tests/step-definitions/webform-defaults.js",
+  "files": [
+    "tests/step-definitions/",
+    "tests/features/",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "cucumber-js --config cucumber.js",
+    "test:dry": "cucumber-js --config cucumber.js --dry-run"
+  },
+  "keywords": [
+    "webship-js",
+    "webform",
+    "drupal",
+    "forms",
+    "cucumber",
+    "cucumber-js",
+    "playwright",
+    "bdd",
+    "gherkin",
+    "step-definitions",
+    "e2e-testing"
+  ],
+  "author": "Webship.co",
+  "funding": {
+    "type": "individual",
+    "url": "https://webship.co/sponsor"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/webship/webform-steps.git"
+  },
+  "bugs": {
+    "url": "https://github.com/webship/webform-steps/issues"
+  },
+  "homepage": "https://github.com/webship/webform-steps#readme",
+  "publishConfig": {
+    "access": "public"
+  },
+  "engines": {
+    "node": ">= 24.0"
+  },
+  "dependencies": {
+    "@webship-js/drupal-core-steps": "^2.3.2",
+    "@webship-js/mailpit-steps": "^2.0.0"
+  },
+  "peerDependencies": {
+    "webship-js": "^2.0.21"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.0",
+    "webship-js": "^2.0.21"
+  },
+  "overrides": {
+    "@cucumber/cucumber": "^12"
+  }
+}
