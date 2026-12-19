@@ -1,17 +1,28 @@
 {
   "name": "@webship-js/webform-steps",
   "version": "2.0.0",
-  "description": "Cucumber step definitions for Drupal sites with the Webform module, a plugin for webship-js (Playwright and Cucumber).",
+  "description": "Cucumber step definitions for the forms of Drupal sites built with the Webform module, a plugin for webship-js (Playwright and Cucumber): the form builder (a new form, elements with their options, required, a condition, the confirmation, email handlers), the form a visitor sends (required fields, conditions, the pages of a form and its preview, the messages of a refused send, the confirmation), and the results (the list, a submission, the download, who may read them). It brings @webship-js/drupal-core-steps for the login and the site, and @webship-js/mailpit-steps for the mail the forms send.",
   "main": "tests/step-definitions/webform-defaults.js",
   "files": [
     "tests/step-definitions/",
     "tests/features/",
+    "site/",
+    ".github/scripts/build-ddev-site.sh",
+    "assets/logo.svg",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
     "test": "cucumber-js --config cucumber.js",
-    "test:dry": "cucumber-js --config cucumber.js --dry-run"
+    "test:dry": "cucumber-js --config cucumber.js --dry-run",
+    "test:examples": "node tests/check-examples.js",
+    "test:paths": "node tests/check-paths.js",
+    "test:must-fail": "node tests/check-must-fail.js",
+    "test:chromium": "BROWSER=chromium cucumber-js --config cucumber.js",
+    "test:firefox": "BROWSER=firefox cucumber-js --config cucumber.js",
+    "test:webkit": "BROWSER=webkit cucumber-js --config cucumber.js",
+    "test:headed": "HEADLESS=false cucumber-js --config cucumber.js",
+    "generate-reports": "generate-reports"
   },
   "keywords": [
     "webship-js",
