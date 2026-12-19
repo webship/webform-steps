@@ -1,0 +1,28 @@
+# The pack's own test form: two pages, a preview and a confirmation page.
+id: feedback
+title: Feedback
+description: 'Tell us how the testing day went.'
+elements: |
+  page_rating:
+    '#type': webform_wizard_page
+    '#title': 'Your rating'
+    rating:
+      '#type': radios
+      '#title': 'How was the day?'
+      '#options':
+        excellent: Excellent
+        good: Good
+        poor: Poor
+      '#required': true
+  page_comments:
+    '#type': webform_wizard_page
+    '#title': 'Your comments'
+    comments:
+      '#type': textarea
+      '#title': Comments
+settings:
+  preview: 1
+  confirmation_type: page
+  confirmation_title: 'Thank you for your feedback'
+  confirmation_message: 'Your feedback was received.'
+handlers: {}

@@ -1,0 +1,81 @@
+# The pack's own test form: required fields, a condition, an email handler and a confirmation message.
+id: event_registration
+title: 'Event registration'
+description: 'Register for the Webship testing day.'
+elements: |
+  name:
+    '#type': textfield
+    '#title': 'Full name'
+    '#required': true
+  email:
+    '#type': email
+    '#title': 'Email address'
+    '#required': true
+    '#required_error': 'Please give an email address we can write to.'
+  attendance:
+    '#type': radios
+    '#title': 'How will you attend?'
+    '#options':
+      in_person: 'In person'
+      online: Online
+    '#required': true
+  dietary_needs:
+    '#type': textarea
+    '#title': 'Dietary needs'
+    '#states':
+      visible:
+        ':input[name="attendance"]':
+          value: in_person
+  track:
+    '#type': select
+    '#title': Track
+    '#options':
+      design: Design
+      development: Development
+      testing: Testing
+    '#empty_option': '- Select -'
+  sessions:
+    '#type': checkboxes
+    '#title': Sessions
+    '#options':
+      keynote: Keynote
+      workshop: Workshop
+      panel: Panel
+  guests:
+    '#type': number
+    '#title': Guests
+    '#min': 0
+    '#max': 3
+  actions:
+    '#type': webform_actions
+    '#title': 'Submit button(s)'
+    '#submit__label': Register
+settings:
+  # The browser's own check is off on this form, so the site's messages for a refused send are what a visitor reads;
+  # the "Feedback" form keeps it, for the refusal by the browser.
+  form_novalidate: true
+  confirmation_type: message
+  confirmation_message: 'Thank you for registering, [webform_submission:values:name].'
+handlers:
+  confirmation_email:
+    id: email
+    label: 'Confirmation email'
+    weight: 0
+    settings:
+      to_mail: '[webform_submission:values:email:raw]'
+      from_mail: administrator@example.com
+      from_name: 'Webship events'
+      subject: 'Your registration for the Webship testing day'
+      body: "Hello [webform_submission:values:name],\n\nYou are registered for the Webship testing day ([webform_submission:values:attendance]).\n"
+      html: false
+  notification_email:
+    id: email
+    label: 'Notification email'
+    weight: 1
+    settings:
+      to_mail: administrator@example.com
+      from_mail: administrator@example.com
+      from_name: 'Webship events'
+      subject: 'New registration: [webform_submission:values:name]'
+      body: _default
+      html: false
