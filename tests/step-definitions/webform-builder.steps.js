@@ -159,7 +159,7 @@ When(/^(?:I|we) add an? (required )?"([^"]*)" element titled "([^"]*)"(?: with t
       // so that section is opened with its summary, then the box is ticked with webship-js's setChecked.
       const box = scope.locator('input[name="properties[required]"]').first();
       if (await box.count()) {
-        const section = scope.locator('details').filter({ has: box }).last();
+        const section = box.locator('xpath=ancestor::details[1]');
         if ((await section.count()) && !(await section.evaluate((el) => el.open))) {
           await clickLocator(this.page, section.locator(':scope > summary'), 'Form validation', { world: this });
         }
