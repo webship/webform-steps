@@ -155,9 +155,16 @@ When(/^(?:I|we) add an? (required )?"([^"]*)" element titled "([^"]*)"(?: with t
     const keyed = await pollPage(this.page, () => { const k = document.querySelector('input[name="key"]'); return !k || Boolean(k.value); }, null, wait(this, 'step'));
     if (!keyed) throw friendly({ message: `The key of the "${title}" element did not follow its title.`, cause: this.page.url(), hint: 'The site works the key out from the title; check that the dialog has no error.' });
     if (required) {
-      // Ticked as a person ticks it (webship-js's setChecked clicks the label when the builder's script draws over the box).
+      // Ticked as a person ticks it: the box is in the dialog's "Form validation" section, which is closed at first,
+      // so that section is opened with its summary, then the box is ticked with webship-js's setChecked.
       const box = scope.locator('input[name="properties[required]"]').first();
-      if (await box.count()) await setChecked(box, true, { timeout: wait(this, 'lookup') });
+      if (await box.count()) {
+        const section = scope.locator('details').filter({ has: box }).last();
+        if ((await section.count()) && !(await section.evaluate((el) => el.open))) {
+          await clickLocator(this.page, section.locator(':scope > summary'), 'Form validation', { world: this });
+        }
+        await setChecked(box, true, { timeout: wait(this, 'lookup') });
+      }
     }
     if (options) {
       const texts = options.split(',').map(clean).filter(Boolean);
