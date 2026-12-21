@@ -9,7 +9,11 @@
 
 const { When, Then } = require('@cucumber/cucumber');
 const {
-  WAIT_TIMEOUT,
+  wait,
+  letTimeoutGo,
+  clickLocator,
+  isTimeout,
+  pollPage,
   budget,
   navigate,
   waitForPageLoad,
@@ -28,8 +32,9 @@ const FORM = 'form.webform-submission-form';
 async function formOnScreen(world, what = 'a form') {
   const form = world.page.locator(FORM).first();
   try {
-    await form.waitFor({ state: 'visible', timeout: WAIT_TIMEOUT });
+    await form.waitFor({ state: 'visible', timeout: wait(world) });
   } catch (error) {
+    if (!isTimeout(error)) throw error;
     throw friendly({
       message: `Expected ${what} on screen.`,
       cause: `${world.page.url()} shows no form of the form builder (${FORM})`,
@@ -88,7 +93,7 @@ When(/^(?:(?:I|we) open|(?:I am|we are) on) the "([^"]*)" form$/, async function
     await navigate(this, formPath(id));
     if (await this.page.locator(FORM).count()) return;
   }
-  const text = clean(await this.page.locator('h1').first().innerText({ timeout: 1000 }).catch(() => ''));
+  const text = clean((await this.page.locator('h1').allInnerTexts())[0]);
   throw friendly({
     message: `The "${title}" form is not at ${formPath(id || machineName(title))}.`,
     cause: text ? `the page says "${text}"` : `${this.page.url()} shows no form`,
@@ -127,12 +132,12 @@ When(/^(?:I|we) send the form$/, async function () {
     .filter((c) => c.willValidate && !c.validity.valid)
     .map((c) => ({ name: c.name, message: c.validationMessage })));
   if (this.formRefusedByBrowser.length) {
-    await button.click();
+    await clickLocator(this.page, button, 'Submit', { world: this });
     return;
   }
   await Promise.all([
-    this.page.waitForLoadState('domcontentloaded'),
-    button.click(),
+    this.page.waitForLoadState('domcontentloaded', { timeout: wait(this) }),
+    clickLocator(this.page, button, 'Submit', { world: this }),
   ]);
   await waitForPageLoad(this.page, budget(this));
 });
@@ -158,20 +163,21 @@ When(/^(?:I|we) go to the (next page|previous page|preview) of the form$/, async
   if (!(await button.count())) {
     throw friendly({
       message: `The form on screen has no button to its ${where}.`,
-      cause: `${this.page.url()} shows the page "${clean(await form.locator('.webform-progress .is-active .progress-title').first().innerText({ timeout: 500 }).catch(() => '')) || 'unknown'}"`,
+      cause: `${this.page.url()} shows the page "${clean((await form.locator('.webform-progress .is-active .progress-title').allInnerTexts())[0]) || 'unknown'}"`,
       hint: 'Only a form with several pages has these buttons; a form shows the preview button on its last page when its preview is on.',
     });
   }
   const before = await form.getAttribute('data-webform-wizard-current-page').catch(() => null);
   await Promise.all([
-    this.page.waitForLoadState('domcontentloaded'),
-    button.click(),
+    this.page.waitForLoadState('domcontentloaded', { timeout: wait(this) }),
+    clickLocator(this.page, button, where, { world: this }),
   ]);
   await waitForPageLoad(this.page, budget(this));
-  await this.page.waitForFunction((was) => {
+  // Until the form shows another page, or says why not; the page on screen is checked by the next step.
+  await pollPage(this.page, (was) => {
     const f = document.querySelector('form.webform-submission-form');
-    return !f || f.getAttribute('data-webform-wizard-current-page') !== was || document.querySelector('.messages--error, [role="alert"] .messages__item');
-  }, before, { timeout: WAIT_TIMEOUT }).catch(() => {});
+    return !f || f.getAttribute('data-webform-wizard-current-page') !== was || Boolean(document.querySelector('.messages--error, [role="alert"] .messages__item'));
+  }, before, wait(this));
 });
 
 /**
@@ -188,7 +194,8 @@ When(/^(?:I|we) go to the (next page|previous page|preview) of the form$/, async
 Then(/^the form should( not)? be on the "([^"]*)" page$/, async function (notCase, title) {
   await formOnScreen(this);
   const active = this.page.locator('.webform-progress .is-active .progress-title, .webform-progress-bar .is-active .webform-progress-bar__page-title').first();
-  const shown = clean((await active.innerText({ timeout: WAIT_TIMEOUT }).catch(() => '')).replace(/^(Current|Completed)\s*/i, ''));
+  await active.waitFor({ state: 'attached', timeout: wait(this, 'lookup') }).catch(letTimeoutGo);
+  const shown = clean(((await active.allInnerTexts())[0] || '').replace(/^(Current|Completed)\s*/i, ''));
   if (Boolean(notCase) === (shown.toLowerCase() === clean(title).toLowerCase())) {
     throw friendly({
       message: notCase ? `The form is on the "${title}" page, which was not expected.` : `Expected the form on the "${title}" page.`,
@@ -240,11 +247,12 @@ Then(/^the "([^"]*)" field should( not)? be required$/, async function (label, n
 Then(/^the "([^"]*)" field should be (shown|hidden)$/, async function (label, state) {
   const wrapper = await fieldWrapper(this, label);
   try {
-    await wrapper.waitFor({ state: state === 'shown' ? 'visible' : 'hidden', timeout: WAIT_TIMEOUT });
+    await wrapper.waitFor({ state: state === 'shown' ? 'visible' : 'hidden', timeout: wait(this) });
   } catch (error) {
+    if (!isTimeout(error)) throw error;
     throw friendly({
       message: `Expected the "${label}" field to be ${state}.`,
-      cause: `it is ${state === 'shown' ? 'hidden' : 'shown'} after ${Math.round(WAIT_TIMEOUT / 1000)} seconds`,
+      cause: `it is ${state === 'shown' ? 'hidden' : 'shown'} after ${Math.round(wait(this) / 1000)} seconds`,
       hint: 'A condition of the form shows or hides a field after the answer it depends on: answer that field first, with the value the condition names.',
     });
   }
@@ -276,7 +284,8 @@ async function fieldErrors(world, label, wrapper) {
  */
 Then(/^the "([^"]*)" field should (?:show the error "([^"]*)"|(not )?show an error)$/, async function (label, expected, notCase) {
   const wrapper = await fieldWrapper(this, label);
-  await this.page.waitForFunction(() => document.readyState === 'complete', null, { timeout: WAIT_TIMEOUT }).catch(() => {});
+  // The page loaded; what it says is read next.
+  await pollPage(this.page, () => document.readyState === 'complete', null, wait(this));
   const errors = await fieldErrors(this, label, wrapper);
   const mine = [...errors.inline, ...errors.named, ...errors.browser];
   if (notCase) {
@@ -333,9 +342,10 @@ Then(/^the form should (?:not have been sent|have been refused)$/, async functio
 Then(/^the form should confirm (?:"([^"]*)"|the send)$/, async function (expected) {
   const candidates = this.page.locator('.webform-confirmation__message, .webform-confirmation, [data-drupal-messages] .messages--status, .messages--status');
   try {
-    await candidates.first().waitFor({ state: 'visible', timeout: WAIT_TIMEOUT });
+    await candidates.first().waitFor({ state: 'visible', timeout: wait(this) });
   } catch (error) {
-    // Fall through to the failure below with what the page says.
+    // A wait that ran out falls through to the failure below, with what the page says.
+    letTimeoutGo(error);
   }
   const texts = (await candidates.allInnerTexts().catch(() => [])).map(clean).filter(Boolean);
   const ok = expected == null ? texts.length > 0 : texts.some((t) => t.includes(clean(expected)));
@@ -361,9 +371,9 @@ Then(/^the form should confirm (?:"([^"]*)"|the send)$/, async function (expecte
  *
  */
 Then(/^(?:I|we) should be on the confirmation page(?: of the form| "([^"]*)")$/, async function (title) {
-  await this.page.waitForURL(/\/confirmation(?:[?#]|$)/, { timeout: WAIT_TIMEOUT }).catch(() => {});
+  await this.page.waitForURL(/\/confirmation(?:[?#]|$)/, { timeout: wait(this) }).catch(letTimeoutGo);
   const url = new URL(this.page.url());
-  const heading = clean(await this.page.locator('h1').first().innerText({ timeout: 2000 }).catch(() => ''));
+  const heading = clean((await this.page.locator('h1').allInnerTexts())[0]);
   if (!/\/confirmation$/.test(url.pathname) || (title && heading !== clean(title))) {
     throw friendly({
       message: `Expected the confirmation page${title ? ` "${title}"` : ''} of the form.`,
@@ -386,8 +396,9 @@ Then(/^(?:I|we) should be on the confirmation page(?: of the form| "([^"]*)")$/,
 Then(/^the preview should (?:show "([^"]*)" as "([^"]*)"|not show "([^"]*)")$/, async function (label, value, absent) {
   const preview = this.page.locator('.webform-preview, .webform-submission-data').first();
   try {
-    await preview.waitFor({ state: 'visible', timeout: WAIT_TIMEOUT });
+    await preview.waitFor({ state: 'visible', timeout: wait(this) });
   } catch (error) {
+    if (!isTimeout(error)) throw error;
     throw friendly({ message: 'The form shows no preview.', cause: `${this.page.url()} shows the form without its preview`, hint: 'Go to the preview first: When I go to the preview of the form.' });
   }
   const items = await preview.locator('.webform-element').evaluateAll((els) => els.map((el) => {

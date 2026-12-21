@@ -2,7 +2,11 @@
 
 // Shared helpers of the forms pack. Not a step file.
 
-const { friendly, waitForPageLoad } = require('webship-js/tests/step-definitions/webship');
+const {
+  friendly, waitForPageLoad, gotoUrl, waitBudget, clickLocator, fillLocator, setChecked, isTimeout, pollPage,
+  OWN_LENGTH, withinTimeLimit,
+} = require('webship-js/tests/step-definitions/webship');
+const { getLastResponse } = require('webship-js/tests/step-definitions/response.steps');
 const {
   WAIT_TIMEOUT,
   budget,
@@ -11,6 +15,30 @@ const {
   resolveUser,
   robustClick,
 } = require('@webship-js/drupal-core-steps/tests/step-definitions/drupal-helpers');
+
+// Waits: every length comes from the configuration. `wait(world, kind)` is webship-js's waitBudget
+// (worldParameters.timeouts.lookup / .step / .page; WEBSHIP_WAIT_LOOKUP, _STEP, _PAGE win). A flow of the form
+// builder through several dialogs, a download of the results and the cleanup after a scenario take longer than one
+// step may (45 s): they run with OWN_LENGTH, bounded by `slowWait(world)` (worldParameters.forms.slowWait, seconds;
+// WEBFORM_SLOW_WAIT wins; the page length by default). WAIT_TIMEOUT stays exported (deprecated): the Drupal Core
+// pack's, from the same configuration.
+
+/** The configured length (ms) of a wait of a kind ("lookup", "step", "page"), for the World of the step. */
+function wait(world, kind = 'page') {
+  return waitBudget(world, kind);
+}
+
+/** The length (ms) of a slow flow: worldParameters.forms.slowWait (seconds), WEBFORM_SLOW_WAIT, else the page length. */
+function slowWait(world) {
+  const forms = (world && world.parameters && world.parameters.forms) || {};
+  const seconds = Number(process.env.WEBFORM_SLOW_WAIT) || Number(forms.slowWait);
+  return seconds > 0 ? seconds * 1000 : waitBudget(world, 'page');
+}
+
+/** Lets a wait that ran out go (what was waited for is checked next, with its own message); any other error fails. */
+function letTimeoutGo(error) {
+  if (!isTimeout(error)) throw error;
+}
 
 const ADMIN = '/admin/structure/webform';
 
@@ -64,7 +92,7 @@ async function formId(world, title, page = world.page) {
   const remembered = (world.formIds || (world.formIds = new Map())).get(title);
   if (remembered) return remembered;
   const url = joinUrl(world.launchUrl, `${ADMIN}?search=${encodeURIComponent(title)}`);
-  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await gotoUrl(page, url);
   const rows = await page.locator('table tbody tr').evaluateAll((trs) => trs.map((tr) => {
     const link = tr.querySelector('a[href*="/admin/structure/webform/manage/"]');
     const titleCell = tr.querySelector('td');
@@ -99,13 +127,17 @@ function formPageUrl(id, pageName) {
   return `${ADMIN}/manage/${id}${FORM_PAGES[key]}`;
 }
 
-/** Wait for the AJAX of the page to finish: jQuery's active requests, and Drupal's throbbers gone. */
+/**
+ * Wait for the AJAX of the page to finish: jQuery's active requests, and Drupal's throbbers gone, with webship-js's
+ * `pollPage`. Gives whether it finished; it never throws, as what the AJAX changes is checked next, with its own
+ * message.
+ */
 async function ajaxSettled(page, timeout = WAIT_TIMEOUT) {
-  await page.waitForFunction(() => {
+  return pollPage(page, () => {
     const jq = window.jQuery;
     const active = jq && typeof jq.active === 'number' ? jq.active : 0;
     return active === 0 && !document.querySelector('.ajax-progress, .ajax-progress-throbber, .ajax-progress-fullscreen');
-  }, null, { timeout, polling: 100 }).catch(() => {});
+  }, null, timeout);
 }
 
 /** The open dialog of the page (a modal or the off-canvas tray), or null. */
@@ -114,15 +146,16 @@ async function openDialog(page, timeout = WAIT_TIMEOUT) {
   try {
     await dialog.waitFor({ state: 'visible', timeout });
   } catch (error) {
+    if (!isTimeout(error)) throw error;
     return null;
   }
-  await ajaxSettled(page);
+  await ajaxSettled(page, timeout);
   return dialog;
 }
 
 /** The newest submission of a form, by its number (sid), as its results list shows it; 0 when it has none. */
 async function latestSid(world, page, id) {
-  await page.goto(joinUrl(world.launchUrl, `${ADMIN}/manage/${id}/results/submissions?order=sid&sort=desc`), { waitUntil: 'domcontentloaded' });
+  await gotoUrl(page, joinUrl(world.launchUrl, `${ADMIN}/manage/${id}/results/submissions?order=sid&sort=desc`));
   const sids = await page.locator(`a[href*="/admin/structure/webform/manage/${id}/submission/"]`).evaluateAll((links) => links
     .map((a) => (a.getAttribute('href').match(/\/submission\/(\d+)/) || [])[1])
     .filter(Boolean).map(Number)).catch(() => []);
@@ -142,12 +175,13 @@ async function cleanupPage(world) {
   const browser = world.context.browser();
   const context = await browser.newContext({ ignoreHTTPSErrors: true });
   const page = await context.newPage();
-  await page.goto(joinUrl(world.launchUrl, '/user/login'), { waitUntil: 'domcontentloaded' });
-  await page.locator('#edit-name').first().fill(user.username);
-  await page.locator('#edit-pass').first().fill(user.password);
+  await gotoUrl(page, joinUrl(world.launchUrl, '/user/login'));
+  await fillLocator(page, page.locator('#edit-name').first(), user.username, 'Username');
+  await fillLocator(page, page.locator('#edit-pass').first(), user.password, 'Password');
   await Promise.all([
-    page.waitForURL((url) => !/\/user\/login/.test(url.pathname), { timeout: WAIT_TIMEOUT, waitUntil: 'domcontentloaded' }).catch(() => {}),
-    page.locator('form#user-login-form [data-drupal-selector="edit-submit"], form#user-login-form #edit-submit, #edit-submit').first().click(),
+    // The session is checked next, with its own message.
+    page.waitForURL((url) => !/\/user\/login/.test(url.pathname), { timeout: wait(world), waitUntil: 'domcontentloaded' }).catch(letTimeoutGo),
+    clickLocator(page, page.locator('form#user-login-form [data-drupal-selector="edit-submit"], form#user-login-form #edit-submit, #edit-submit').first(), 'Log in', { world }),
   ]);
   if (!(await page.evaluate(() => document.body.classList.contains('user-logged-in')).catch(() => false))) {
     await context.close();
@@ -170,14 +204,17 @@ async function rememberSubmissions(world, id) {
   world.formsSent.set(id, await latestSid(world, page, id));
 }
 
-/** Press the confirm button of a confirmation form (with its "Yes, I want to …" box when it has one). */
-async function confirmOnPage(page) {
+/**
+ * Press the confirm button of a confirmation form (with its "Yes, I want to …" box when it has one). The page is
+ * loaded already: the box is there or not at all.
+ */
+async function confirmOnPage(page, world) {
   const box = page.locator('form input[type="checkbox"][name="confirm"]').first();
-  if (await box.count()) await box.check();
+  if (await box.count()) await setChecked(box, true, { timeout: wait(world, 'lookup') });
   const button = page.locator('form [data-drupal-selector="edit-submit"], form #edit-submit').first();
   await Promise.all([
-    page.waitForLoadState('domcontentloaded'),
-    button.click(),
+    page.waitForLoadState('domcontentloaded', { timeout: wait(world) }),
+    clickLocator(page, button, 'Delete', { world }),
   ]);
 }
 
@@ -196,8 +233,8 @@ async function removeMade(world) {
       for (let round = 0; round < 20; round += 1) {
         const newest = await latestSid(world, page, id);
         if (newest <= before) break;
-        await page.goto(joinUrl(world.launchUrl, `${ADMIN}/manage/${id}/submission/${newest}/delete`), { waitUntil: 'domcontentloaded' });
-        await confirmOnPage(page);
+        await gotoUrl(page, joinUrl(world.launchUrl, `${ADMIN}/manage/${id}/submission/${newest}/delete`));
+        await confirmOnPage(page, world);
       }
     } catch (error) {
       failed.push(`the submissions of ${id} (${clean(error.message).slice(0, 120)})`);
@@ -205,15 +242,17 @@ async function removeMade(world) {
   }
   for (const id of world.formsMade) {
     try {
-      const response = await page.goto(joinUrl(world.launchUrl, `${ADMIN}/manage/${id}/delete`), { waitUntil: 'domcontentloaded' });
-      if (response && response.status() === 404) continue;
-      await confirmOnPage(page);
+      await gotoUrl(page, joinUrl(world.launchUrl, `${ADMIN}/manage/${id}/delete`));
+      // The status of the cleanup page's own document (it is not the scenario's page).
+      const response = await getLastResponse({ page });
+      if (response && response.status === 404) continue;
+      await confirmOnPage(page, world);
     } catch (error) {
       failed.push(`the form ${id} (${clean(error.message).slice(0, 120)})`);
     }
   }
-  await page.context().close().catch(() => {});
   world.formsCleanupPage = null;
+  await page.context().close();
   return failed;
 }
 
@@ -234,9 +273,21 @@ module.exports = {
   confirmOnPage,
   removeMade,
   WAIT_TIMEOUT,
+  wait,
+  slowWait,
+  letTimeoutGo,
+  OWN_LENGTH,
+  withinTimeLimit,
   budget,
   navigate,
+  // Deprecated: the Drupal Core pack's; the steps click with webship-js's clickLocator.
   robustClick,
+  clickLocator,
+  setChecked,
+  isTimeout,
+  pollPage,
+  gotoUrl,
+  getLastResponse,
   waitForPageLoad,
   friendly,
 };

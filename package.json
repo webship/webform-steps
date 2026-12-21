@@ -1,6 +1,6 @@
 {
   "name": "@webship-js/webform-steps",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Cucumber step definitions for the forms of Drupal sites built with the Webform module, a plugin for webship-js (Playwright and Cucumber): the form builder (a new form, elements with their options, required, a condition, the confirmation, email handlers), the form a visitor sends (required fields, conditions, the pages of a form and its preview, the messages of a refused send, the confirmation), and the results (the list, a submission, the download, who may read them). It brings @webship-js/drupal-core-steps for the login and the site, and @webship-js/mailpit-steps for the mail the forms send.",
   "main": "tests/step-definitions/webform-defaults.js",
   "files": [
@@ -10,6 +10,7 @@
     ".github/scripts/build-ddev-site.sh",
     "assets/logo.svg",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "scripts": {
@@ -58,15 +59,15 @@
     "node": ">= 24.0"
   },
   "dependencies": {
-    "@webship-js/drupal-core-steps": "^2.3.2",
-    "@webship-js/mailpit-steps": "^2.0.0"
+    "@webship-js/drupal-core-steps": "^2.3.3",
+    "@webship-js/mailpit-steps": "^2.0.1"
   },
   "peerDependencies": {
-    "webship-js": "^2.0.21"
+    "webship-js": "^2.0.22"
   },
   "devDependencies": {
     "tsx": "^4.23.0",
-    "webship-js": "^2.0.21"
+    "webship-js": "^2.0.22"
   },
   "overrides": {
     "@cucumber/cucumber": "^12"

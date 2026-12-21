@@ -10,7 +10,15 @@ const fs = require('fs');
 const { When, Then } = require('@cucumber/cucumber');
 const {
   ADMIN,
-  WAIT_TIMEOUT,
+  wait,
+  slowWait,
+  OWN_LENGTH,
+  withinTimeLimit,
+  clickLocator,
+  setChecked,
+  isTimeout,
+  gotoUrl,
+  getLastResponse,
   budget,
   navigate,
   waitForPageLoad,
@@ -20,7 +28,6 @@ const {
   formId,
   formPageUrl,
   latestSid,
-  robustClick,
 } = require('./webform-helpers');
 
 /** The submissions on the results page of a form: their numbers, newest first. */
@@ -32,7 +39,8 @@ async function listedSids(world, id) {
 
 /** The total the results page states ("2 submissions"), or the rows it lists when it states none. */
 async function resultsTotal(world, id) {
-  const summary = clean(await world.page.locator('.webform-results-summary, .webform-submissions-summary, [data-drupal-selector="edit-info"]').first().innerText({ timeout: 1000 }).catch(() => ''));
+  // The page is loaded: one read of what it states (no wait for an element).
+  const summary = clean((await world.page.locator('.webform-results-summary, .webform-submissions-summary, [data-drupal-selector="edit-info"]').allInnerTexts())[0]);
   const m = summary.match(/(\d+)\s+submissions?/i) || summary.match(/of\s+(\d+)/i);
   if (m) return Number(m[1]);
   if (await world.page.getByText(/no submissions/i).count()) return 0;
@@ -55,7 +63,7 @@ When(/^(?:(?:I|we) open|(?:I am|we are) on) the "([^"]*)" page of the "([^"]*)" 
   const id = await formId(this, title);
   await navigate(this, formPageUrl(id, pageName));
   const status = await this.page.evaluate(() => document.body.className).catch(() => '');
-  const heading = clean(await this.page.locator('h1').first().innerText({ timeout: 2000 }).catch(() => ''));
+  const heading = clean((await this.page.locator('h1').allInnerTexts())[0]);
   if (/access denied|page not found/i.test(heading)) {
     throw friendly({
       message: `The "${pageName}" page of the "${title}" form could not be opened.`,
@@ -125,8 +133,9 @@ When(/^(?:I|we) open the newest submission of the "([^"]*)" form$/, async functi
 Then(/^the submission should (?:show "([^"]*)" as "([^"]*)"|not show "([^"]*)")$/, async function (label, value, absent) {
   const data = this.page.locator('.webform-submission-data').first();
   try {
-    await data.waitFor({ state: 'visible', timeout: WAIT_TIMEOUT });
+    await data.waitFor({ state: 'visible', timeout: wait(this) });
   } catch (error) {
+    if (!isTimeout(error)) throw error;
     throw friendly({ message: 'No submission is on screen.', cause: `${this.page.url()} shows no submission`, hint: 'Open one first: When I open the newest submission of the "<title>" form.' });
   }
   const items = await data.locator('.webform-element').evaluateAll((els) => els.map((el) => {
@@ -168,10 +177,10 @@ When(/^(?:I|we) delete the newest submission of the "([^"]*)" form$/, async func
   }
   await navigate(this, `${ADMIN}/manage/${id}/submission/${sid}/delete`);
   const box = this.page.locator('form input[type="checkbox"][name="confirm"]').first();
-  if (await box.count()) await box.check();
+  if (await box.count()) await setChecked(box, true, { timeout: wait(this, 'lookup') });
   await Promise.all([
-    this.page.waitForLoadState('domcontentloaded'),
-    robustClick(this.page.locator('form [data-drupal-selector="edit-submit"]').filter({ visible: true }).first()),
+    this.page.waitForLoadState('domcontentloaded', { timeout: wait(this) }),
+    clickLocator(this.page, this.page.locator('form [data-drupal-selector="edit-submit"]').filter({ visible: true }).first(), 'Delete', { world: this }),
   ]);
   await waitForPageLoad(this.page, budget(this));
 });
@@ -188,29 +197,33 @@ When(/^(?:I|we) delete the newest submission of the "([^"]*)" form$/, async func
  * Example #5: When I download the results of the "Feedback" form
  *
  */
-When(/^(?:I|we) download the results of the "([^"]*)" form$/, { timeout: 120000 }, async function (title) {
-  const id = await formId(this, title);
-  await navigate(this, formPageUrl(id, 'download'));
-  const button = this.page.locator('form [data-drupal-selector="edit-submit"], form input[type="submit"][value="Download"]').filter({ visible: true }).first();
-  if (!(await button.count())) {
-    throw friendly({ message: `The "Download" page of the "${title}" form has no Download button.`, cause: `${this.page.url()}`, hint: 'Log in as an account that may read the results of the form.' });
-  }
-  let download;
-  try {
-    [download] = await Promise.all([
-      this.page.waitForEvent('download', { timeout: 90000 }),
-      button.click(),
-    ]);
-  } catch (error) {
-    const errors = (await this.page.locator('.messages--error').allInnerTexts().catch(() => [])).map(clean).filter(Boolean);
-    throw friendly({
-      message: `The results of the "${title}" form were not downloaded.`,
-      cause: errors.length ? `the page says "${errors.join('", "')}"` : 'the browser got no file within 90 seconds',
-      hint: 'A form with many submissions builds its file in steps first; the file comes at the end of them.',
-    });
-  }
-  const file = await download.path();
-  this.formResultsFile = { name: download.suggestedFilename(), text: fs.readFileSync(file, 'utf8').replace(/^﻿/, '') };
+When(/^(?:I|we) download the results of the "([^"]*)" form$/, OWN_LENGTH, async function (title) {
+  // Several pages and dialogs: longer than one step may take, bounded by worldParameters.forms.slowWait.
+  return withinTimeLimit(slowWait(this), `The download of the results of the "${title}" form`, async () => {
+    const id = await formId(this, title);
+    await navigate(this, formPageUrl(id, 'download'));
+    const button = this.page.locator('form [data-drupal-selector="edit-submit"], form input[type="submit"][value="Download"]').filter({ visible: true }).first();
+    if (!(await button.count())) {
+      throw friendly({ message: `The "Download" page of the "${title}" form has no Download button.`, cause: `${this.page.url()}`, hint: 'Log in as an account that may read the results of the form.' });
+    }
+    let download;
+    try {
+      [download] = await Promise.all([
+        this.page.waitForEvent('download', { timeout: slowWait(this) }),
+        clickLocator(this.page, button, 'Download', { world: this }),
+      ]);
+    } catch (error) {
+      if (!isTimeout(error)) throw error;
+      const errors = (await this.page.locator('.messages--error').allInnerTexts().catch(() => [])).map(clean).filter(Boolean);
+      throw friendly({
+        message: `The results of the "${title}" form were not downloaded.`,
+        cause: errors.length ? `the page says "${errors.join('", "')}"` : `the browser got no file within ${Math.round(slowWait(this) / 1000)} seconds`,
+        hint: 'A form with many submissions builds its file in steps first; the file comes at the end of them.',
+      });
+    }
+    const file = await download.path();
+    this.formResultsFile = { name: download.suggestedFilename(), text: fs.readFileSync(file, 'utf8').replace(/^﻿/, '') };
+  });
 });
 
 /** The rows of the downloaded results: a header row and the submissions, each a list of cells (comma-separated, quoted). */
@@ -312,11 +325,12 @@ Then(/^the downloaded results should (?:have the column "([^"]*)"|(not )?contain
  */
 Then(/^(?:I|we) should( not)? be able to read the results of the "([^"]*)" form$/, async function (notCase, title) {
   const id = (this.formIds && this.formIds.get(title)) || machineName(title);
-  const response = await this.page.goto(new URL(`${ADMIN}/manage/${id}/results/submissions`, this.launchUrl.replace(/\/?$/, '/')).toString(), { waitUntil: 'domcontentloaded' });
-  const status = response ? response.status() : 0;
+  await gotoUrl(this.page, new URL(`${ADMIN}/manage/${id}/results/submissions`, this.launchUrl.replace(/\/?$/, '/')).toString());
+  const response = await getLastResponse(this);
+  const status = response ? response.status : 0;
   const allowed = status === 200 && (await this.page.locator('form#user-login-form').count()) === 0;
   if (Boolean(notCase) === allowed) {
-    const heading = clean(await this.page.locator('h1').first().innerText({ timeout: 1000 }).catch(() => ''));
+    const heading = clean((await this.page.locator('h1').allInnerTexts())[0]);
     throw friendly({
       message: notCase ? `The session may read the results of the "${title}" form, which was not expected.` : `Expected the session to read the results of the "${title}" form.`,
       cause: `its results page answered ${status}${heading ? ` ("${heading}")` : ''}`,
