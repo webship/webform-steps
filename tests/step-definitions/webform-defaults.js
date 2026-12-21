@@ -40,7 +40,9 @@ function loadPack(name) {
 const CORE_STEPS_DIR = loadPack('@webship-js/drupal-core-steps');
 const MAIL_STEPS_DIR = loadPack('@webship-js/mailpit-steps');
 
-const { removeMade } = require('./webform-helpers');
+const {
+  removeMade, slowWait, OWN_LENGTH, withinTimeLimit,
+} = require('./webform-helpers');
 
 Before(function () {
   // The forms the scenario made, by machine name, and the newest submission of
@@ -49,9 +51,16 @@ Before(function () {
   this.formsSent = new Map();
 });
 
-After({ timeout: 120000 }, async function () {
+// The cleanup may take longer than one step (several pages per submission): it runs with OWN_LENGTH, bounded by
+// worldParameters.forms.slowWait. A cleanup that runs out of time is reported like one that failed.
+After(OWN_LENGTH, async function () {
   if (!this.formsMade.length && !this.formsSent.size) return;
-  const failed = await removeMade(this);
+  let failed;
+  try {
+    failed = await withinTimeLimit(slowWait(this), 'The removal of what the scenario made', () => removeMade(this));
+  } catch (error) {
+    failed = [String(error && error.message).split('\n')[0]];
+  }
   if (failed.length) {
     console.warn(`[webform-steps] Could not remove what the scenario made: ${failed.join(', ')}. The build script's RESET_ONLY=1 puts the test site back.`);
   }

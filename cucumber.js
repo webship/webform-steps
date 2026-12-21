@@ -93,7 +93,13 @@ module.exports = {
       mail: { url: process.env.MAIL_URL || `${launchUrl}:8026`, wait: 20 },
       // The forms: `cleanupUser` is the handle of the account that removes, after each scenario, the forms and the
       // submissions the scenario made (it must administer forms and their results).
-      forms: { cleanupUser: process.env.WEBFORM_CLEANUP_USER || 'admin' },
+      // `slowWait`: the length, in seconds, of a flow longer than one step may take (adding an element or a
+      // condition through the builder's dialogs, an email handler, the download of the results, the cleanup after a
+      // scenario); WEBFORM_SLOW_WAIT wins.
+      forms: { cleanupUser: process.env.WEBFORM_CLEANUP_USER || 'admin', slowWait: 120 },
+      // The ceilings of the waits of the steps, in ms (webship-js's waitBudget; WEBSHIP_WAIT_LOOKUP, _STEP and _PAGE
+      // win).
+      timeouts: { lookup: 5000, step: 10000, page: 30000 },
       minWaitTime: {
         page: 3000,
         before_scenario: 0,

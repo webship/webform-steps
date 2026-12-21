@@ -110,6 +110,10 @@ module.exports = {
       },
       // The site's mail catcher (port 8026 of a DDEV site), where the mail steps read what the forms send.
       mail: { url: process.env.MAIL_URL || `${launchUrl}:8026`, wait: 20 },
+      // The account that removes what a scenario made, and the length (seconds) of a flow longer than one step.
+      forms: { cleanupUser: 'admin', slowWait: 120 },
+      // The ceilings of the waits, in ms (webship-js's waitBudget; WEBSHIP_WAIT_LOOKUP, _STEP and _PAGE win).
+      timeouts: { lookup: 5000, step: 10000, page: 30000 },
     },
   },
 };
@@ -179,6 +183,7 @@ The steps find everything the way a person does, and wait on the site's own sign
 - **The form builder** works in its dialogs as a person does: "Add element", the type by its name, the element's title, its "Required" box, its options; the "Conditions" tab of an element with the condition builder; the "Required" boxes of the Build page and "Save elements". It waits for the dialog's AJAX to finish (jQuery's active requests and Drupal's throbbers).
 - **The results** are the module's pages of a form: the list of submissions (each by its number, newest first), a submission's page (each field by its label), the "Download" page with its default choices (comma-separated values, the field labels as column names).
 - **After each scenario** the forms it made and the submissions it sent are removed, by a separate session of the account `worldParameters.forms.cleanupUser` names; the newest submission of a form is noted before the scenario first sends it, so only newer ones go.
+- **Every wait** has a length from the configuration: `worldParameters.timeouts` (webship-js's `waitBudget`: `lookup` 5 s, `step` 10 s, `page` 30 s by default). A flow longer than one step may take (adding an element or a condition through the builder's dialogs, an email handler, the download of the results, the cleanup after a scenario) is bounded by `worldParameters.forms.slowWait` (seconds; `WEBFORM_SLOW_WAIT` wins; the `page` length by default). No step sleeps.
 - **The mail** of the handlers is read in the site's mail catcher by the mail steps (`@webship-js/mailpit-steps`); they read only the mail that came after the scenario started.
 
 ## Test users
